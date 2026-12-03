@@ -97,10 +97,15 @@ if (NOT DARLING_CROSS_BUILD)
 	#add_subdirectory(libmach-o)
 	#add_subdirectory(libdyld)
 	add_subdirectory(buildtools)
-	add_subdirectory(hosttools)
+	if (DARLING_BUILD_LINUX)
+		# tools for Linux hosts (core dumps of Darling processes, BlueZ)
+		add_subdirectory(hosttools)
+	endif()
 	add_subdirectory(libelfloader/wrapgen)
 else()
-	add_subdirectory(hosttools)
+	if (DARLING_BUILD_LINUX)
+		add_subdirectory(hosttools)
+	endif()
 
 	if (DARLING_PREBUILT_TOOLS_DIR)
 		# The tools were built by an earlier configure and build with the same DARLING_ARCHS (a restored
@@ -299,6 +304,11 @@ endif()
 if (CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
 	include_directories(SYSTEM ${COMPILER_INC_PATH})
 endif()
+if (DARLING_NATIVE_KERNEL)
+	# Code keeps DARLING's build fixes; the runtime hooks into the emulation layer test this instead,
+	# as `#if defined(DARLING) && !defined(DARLING_NATIVE_KERNEL)`, and take Apple's paths.
+	add_definitions(-DDARLING_NATIVE_KERNEL)
+endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(PipeWire)
@@ -401,11 +411,14 @@ endif()
 # needs to come before libplatform because it generates mig headers that libplatform needs
 darling_add_unit(core external/xnu/darling/src/libsystem_kernel)
 
-darling_add_apple_unit(core external/libplatform)
-darling_add_apple_unit(core external/libpthread)
+darling_add_unit(core external/libplatform)
+darling_add_unit(core external/libpthread)
 darling_add_unit(core external/libtrace)
 darling_add_unit(core external/libc)
-darling_add_unit(core vchroot)
+if (NOT DARLING_NATIVE_KERNEL)
+	# a darlingserver client (Darling's prefix chroot)
+	darling_add_unit(core vchroot)
+endif()
 
 darling_add_unit(core lib)
 
@@ -420,7 +433,7 @@ add_definitions(-D_LIBC_NO_FEATURE_VERIFICATION)
 
 darling_add_unit(core launchd)
 darling_add_unit(core libm)
-darling_add_apple_unit(core external/dyld)
+darling_add_unit(core external/dyld)
 darling_add_unit(core external/libxpc)
 darling_add_unit(core libgcc)
 darling_add_unit(core external/copyfile)
@@ -432,7 +445,7 @@ darling_add_unit(core external/syslog)
 darling_add_unit(core external/libclosure)
 darling_add_unit(core external/keymgr)
 darling_add_unit(core external/libunwind)
-darling_add_apple_unit(core external/libmalloc)
+darling_add_unit(core external/libmalloc)
 darling_add_unit(core external/coretls)
 darling_add_unit(core libsystem_coreservices)
 darling_add_unit(core libsystem_featureflags)
@@ -453,11 +466,13 @@ darling_add_unit(core external/libresolv)
 darling_add_unit(core external/usertemplate)
 darling_add_unit(core external/bsm)
 darling_add_unit(core external/zlib)
-# shellspawn can actually spawn any executable we want within the prefix,
-# so we include it in core to allow executables to be executed with the `darling` command.
-add_subdirectory(shellspawn)
-# hands the system preferences to darlingserver before shellspawn accepts commands
-add_subdirectory(prefsd)
+if (NOT DARLING_NATIVE_KERNEL)
+	# shellspawn can actually spawn any executable we want within the prefix,
+	# so we include it in core to allow executables to be executed with the `darling` command.
+	add_subdirectory(shellspawn)
+	# hands the system preferences to darlingserver before shellspawn accepts commands
+	add_subdirectory(prefsd)
+endif()
 # imports the host's CA certificates into the guest's System keychain
 # Security and build-security-certificates are available with the system component.
 if (COMPONENT_system)
@@ -735,14 +750,7 @@ set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 add_subdirectory(external/libcxxabi)
 add_subdirectory(external/libcxx)
 
-# Apple's runtime library: built without DARLING for a native kernel (see darling_add_apple_unit)
-if (DARLING_NATIVE_KERNEL)
-	remove_definitions(-DDARLING)
-endif()
 add_subdirectory(external/libdispatch)
-if (DARLING_NATIVE_KERNEL)
-	add_definitions(-DDARLING)
-endif()
 add_subdirectory(external/cctools)
 
 #

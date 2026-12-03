@@ -8,7 +8,30 @@
 #include <os/lock.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#ifdef DARLING_NATIVE_KERNEL
+#include <signal.h>
+#include <unistd.h>
+
+/*
+ * A kernel with Darwin's ABI (FreeBSD with darwin.ko) has no darlingserver to
+ * hold this state yet: applying a profile is not recorded, and every process
+ * is reported as not sandboxed. Nothing is enforced in either case.
+ */
+static int __darling_sandbox_mark_applied(void)
+{
+	return 0;
+}
+
+static int __darling_sandbox_is_applied(int32_t pid, bool *applied)
+{
+	*applied = false;
+	if (pid <= 0 || (kill(pid, 0) != 0 && errno == ESRCH))
+		return ESRCH;
+	return 0;
+}
+#else
 #include <darling/emulation/linux_premigration/ext/for-sandbox.h>
+#endif
 
 // Darling enforces no sandbox profile. What it keeps is the state macOS
 // reports: whether a process applied a profile (held by darlingserver, so it

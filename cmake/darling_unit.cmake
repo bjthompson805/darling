@@ -39,20 +39,6 @@ macro(darling_add_unit unit dir)
 	endif ()
 endmacro()
 
-# darling_add_apple_unit(unit dir [bindir]): darling_add_unit for one of Apple's runtime libraries
-# (libplatform, libpthread, libmalloc, libdispatch, dyld). With DARLING_NATIVE_KERNEL the directory is
-# built without DARLING, so it takes Apple's own code paths (tpidrro_el0, the commpage, Mach traps)
-# instead of Darling's emulation hooks, as libsyscall does.
-macro(darling_add_apple_unit unit dir)
-	if (DARLING_NATIVE_KERNEL)
-		remove_definitions(-DDARLING)
-	endif ()
-	darling_add_unit(${unit} ${dir} ${ARGN})
-	if (DARLING_NATIVE_KERNEL)
-		add_definitions(-DDARLING)
-	endif ()
-endmacro()
-
 function(_darling_import_unit unit)
 	get_property(imported GLOBAL PROPERTY DARLING_UNIT_IMPORTED_${unit})
 	if (imported)
