@@ -207,6 +207,18 @@ FUNCTION(use_ld64 target)
 		add_dependencies(${target} adhoc-sign)
 	endif (ADHOC_CODESIGN)
 
+	# Native kernel: the Mach-O builds of the host libraries (cmake/wrap_elf.cmake,
+	# src/native/macho) are re-exported under /usr/lib/native; ld64 finds them by that
+	# install name in the build stage, not on the host.
+	if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS)
+		file(GLOB _native_dylibs "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/*.dylib")
+		foreach (_dylib IN LISTS _native_dylibs)
+			get_filename_component(_name "${_dylib}" NAME)
+			set_property(TARGET ${target} APPEND_STRING PROPERTY
+				LINK_FLAGS " -Wl,-dylib_file,/usr/lib/native/${_name}:${_dylib}")
+		endforeach ()
+	endif ()
+
 ENDFUNCTION(use_ld64)
 
 function(reexport reexporter reexportee reexportee_output)

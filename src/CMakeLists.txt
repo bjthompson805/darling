@@ -518,8 +518,13 @@ endif()
 if (COMPONENT_cli)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli")
 
-	add_subdirectory(external/darling-dmg)
-	add_subdirectory(DiskImageMounter)
+	# darling-dmg (hdiutil) mounts disk images through the host's FUSE library, an ELF library
+	# that a process on a native kernel (FreeBSD with darwin.ko) cannot load: left out there,
+	# with DiskImageMounter, which attaches images through it.
+	if (NOT DARLING_NATIVE_KERNEL)
+		add_subdirectory(external/darling-dmg)
+		add_subdirectory(DiskImageMounter)
+	endif()
 	add_subdirectory(Finder)
 	add_subdirectory(external/bomutils)
 	add_subdirectory(external/libutil)

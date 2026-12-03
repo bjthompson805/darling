@@ -27,6 +27,15 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <darling/emulation/linux_premigration/ext/sys/inotify.h>
+#ifdef DARLING_NATIVE_KERNEL
+// No Linux inotify: native_inotify.c gives the same interface on kqueue.
+#include "native_inotify.h"
+#define	INOTIFY_READ(fd, buf, n)	native_inotify_read((fd), (buf), (n))
+#define	INOTIFY_CLOSE(fd)		native_inotify_close(fd)
+#else
+#define	INOTIFY_READ(fd, buf, n)	read((fd), (buf), (n))
+#define	INOTIFY_CLOSE(fd)		close(fd)
+#endif
 
 static dispatch_queue_t g_fsEventsQueue = NULL;
 
@@ -50,7 +59,7 @@ static void readHandler(void* context)
 
 static void closeFdHandler(void* context)
 {
-	close((int) (intptr_t) context);
+	INOTIFY_CLOSE((int) (intptr_t) context);
 }
 
 @implementation FSEventsImpl
@@ -149,7 +158,7 @@ static void closeFdHandler(void* context)
 	}
 	else if (_fd != -1)
 	{
-		close(_fd);
+		INOTIFY_CLOSE(_fd);
 	}
 
 	[_pathsToWatch release];
@@ -312,7 +321,7 @@ static void closeFdHandler(void* context)
 
 	while (1)
 	{
-		ssize_t rd = read(_fd, buffer, sizeof(buffer));
+		ssize_t rd = INOTIFY_READ(_fd, buffer, sizeof(buffer));
 		if (rd < 0)
 		{
 			if (errno == EINTR)
