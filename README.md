@@ -1,3 +1,7 @@
+> **This fork, branch `m5-freebsd`:** Darling's Mach-O userland built on
+> FreeBSD/arm64 for a kernel with Darwin's system call ABI (no Linux, no
+> darlingserver). See [M5-FREEBSD.md](M5-FREEBSD.md).
+
 <p align=center>
   <a href="https://darlinghq.org/">
     <img alt="Darling logo" src="https://darlinghq.org/img/darling250.png">
