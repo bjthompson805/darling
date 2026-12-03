@@ -265,20 +265,22 @@ else()
 	add_custom_target(wrapgen)
 	add_custom_target(stuff)
 endif()
-# add the Linux build of libsimple now
-add_subdirectory(libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-linux")
-add_subdirectory(external/darlingserver)
+if (DARLING_BUILD_LINUX)
+	# add the Linux build of libsimple now
+	add_subdirectory(libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-linux")
+	add_subdirectory(external/darlingserver)
 
-# host tests of the build-time ad-hoc signing (buildtools/adhoc-sign)
-if (ADHOC_CODESIGN AND TARGET darlingserver_dc_codesign)
-	add_subdirectory(${CMAKE_SOURCE_DIR}/tests/adhoc-sign ${CMAKE_CURRENT_BINARY_DIR}/adhoc-sign-tests)
+	# host tests of the build-time ad-hoc signing (buildtools/adhoc-sign)
+	if (ADHOC_CODESIGN AND TARGET darlingserver_dc_codesign)
+		add_subdirectory(${CMAKE_SOURCE_DIR}/tests/adhoc-sign ${CMAKE_CURRENT_BINARY_DIR}/adhoc-sign-tests)
+	endif()
+
+	# host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
+	add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
+
+	add_subdirectory(startup)
+	add_subdirectory(desktop-integration)
 endif()
-
-# host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
-add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
-
-add_subdirectory(startup)
-add_subdirectory(desktop-integration)
 
 include_directories(${CMAKE_SOURCE_DIR}/basic-headers)
 

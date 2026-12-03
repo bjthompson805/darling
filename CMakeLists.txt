@@ -267,6 +267,10 @@ if (NOT "${_darling_archs_updated}" STREQUAL "${DARLING_ARCHS}")
 endif()
 option(DARLING_BUILD_MACHO
 	"Build the Mach-O part of Darling; OFF builds only the parts that run on Linux (install component core_native)" ON)
+# m5: OFF skips what runs on Linux (darlingserver, mldr and the launcher, desktop integration) but keeps the
+# build-time tools, so the Mach-O part can be built on a host that won't run it on Linux (FreeBSD, whose
+# kernel speaks the Darwin ABI itself).
+option(DARLING_BUILD_LINUX "Build the parts of Darling that run on Linux" ON)
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
@@ -363,7 +367,9 @@ if(BUILD_METAL STREQUAL "auto")
 endif()
 
 FindDsymutil()
-find_package(Setcap REQUIRED)
+if (DARLING_BUILD_LINUX)
+	find_package(Setcap REQUIRED)
+endif()
 
 # Missing CMakeLists.txt must trigger an error
 cmake_policy(SET CMP0014 NEW)
