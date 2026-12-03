@@ -96,6 +96,9 @@ static struct {
 
 static void *open_host(const char *const *names)
 {
+	// No ELF loader (a native kernel): no host libraries.
+	if (_elfcalls == NULL)
+		return NULL;
 	for (; *names != NULL; names++) {
 		void *handle = _elfcalls->dlopen(*names);
 		if (handle != NULL)

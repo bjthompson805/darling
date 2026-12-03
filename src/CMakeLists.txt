@@ -732,6 +732,12 @@ add_subdirectory(native)
 
 # has its own component checks
 add_subdirectory(external/vim)
+# os_mac_conv.c includes <SoftLinking/WeakLinking.h>, which only softlinking/include has (a
+# link into WebKit's WTF; the SoftLinking private framework's headers have SoftLinking.h
+# alone). Searched last, so that framework's SoftLinking.h still comes first.
+if (TARGET vim)
+	target_include_directories(vim AFTER PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/softlinking/include)
+endif()
 
 # has its own component checks
 add_subdirectory(tools)

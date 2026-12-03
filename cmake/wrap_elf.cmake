@@ -158,7 +158,8 @@ function(wrap_elf_native name elfname destination availability)
 	if (availability)
 		string(APPEND _src "int ${availability}(void) { return ${_avail}; }\n")
 	else ()
-		string(APPEND _src "int __darling_native_${name}_reexport;\n")
+		string(MAKE_C_IDENTIFIER "${name}" _cname)	# wayland-client
+		string(APPEND _src "int __darling_native_${_cname}_reexport;\n")
 	endif ()
 	file(GENERATE OUTPUT "${_shim}" CONTENT "${_src}")
 
