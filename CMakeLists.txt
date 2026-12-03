@@ -285,8 +285,17 @@ endif()
 # the stage first (and takes .dylib files, which a FreeBSD host's CMake doesn't look for);
 # pkg-config looks first at the stage's .pc files, written with paths into the stage
 # (<stage>/pkgconfig). Host-only packages (wayland-scanner, wayland-protocols, openssl)
-# are still found on the host.
+# are still found on the host. find_path() never answers with /usr/local/include, the
+# ports' include directory: a header only the host has (FindX11's extensions that aren't
+# built here) then reads as missing instead of putting the host's headers on a Mach-O
+# compile line (on Linux, /usr/include is implicit and CMake leaves it off). Nothing
+# built for the host uses it.
 if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS)
+	list(APPEND CMAKE_IGNORE_PATH /usr/local/include)
+	# FindTIFF tries the TiffConfig.cmake package first, which is the host's
+	# (/usr/local/lib/cmake/tiff, its target naming /usr/local/include); its module search
+	# then takes the stage's headers.
+	set(CMAKE_DISABLE_FIND_PACKAGE_Tiff TRUE)
 	list(PREPEND CMAKE_INCLUDE_PATH "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/include")
 	list(PREPEND CMAKE_LIBRARY_PATH "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native")
 	list(APPEND CMAKE_FIND_LIBRARY_SUFFIXES ".dylib")

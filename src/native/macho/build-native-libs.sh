@@ -220,6 +220,14 @@ fix_install_names() {
 				    "$NATIVE/${dep#@rpath/}" "$f" ;;
 			esac
 		done
+		# meson keeps run paths to the stage for pkg-config dependencies;
+		# the install names are absolute, so no run path is needed.
+		llvm-objdump19 --macho --rpaths "$f" | awk 'NR > 1 { print $1 }' |
+		while read -r rp; do
+			case $rp in
+			"$OUT"/*) llvm-install-name-tool19 -delete_rpath "$rp" "$f" ;;
+			esac
+		done
 		# The real file takes its install name (libpng16.16.dylib), the
 		# other names become links to it. The Darwin root gets only the
 		# real files: the unversioned development links (libpng.dylib)
@@ -495,9 +503,127 @@ build_xkbfile() {
 	meson_build xkbfile
 }
 
+build_sndfile() {
+	# libpulse's dependency. FreeBSD's port: a git snapshot plus one upstream
+	# commit (patches/sndfile.patch, MP3 encoding). Without the external codecs
+	# (FLAC, MP3, Vorbis, Opus), my choice: libpulse uses the basic formats.
+	fetch_src sndfile https://codeload.github.com/libsndfile/libsndfile/tar.gz/68f6c16 \
+	    f5f9de38b23b7c69d31c2fc083ab1e1edfb2026f0785bef4e38bca8b3b7e1c03 \
+	    libsndfile-libsndfile-1.2.2.20251216-68f6c16_GH0.tar.gz
+	cmake_build sndfile -DENABLE_EXTERNAL_LIBS=OFF -DENABLE_MPEG=OFF \
+	    -DBUILD_PROGRAMS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
+	    -DINSTALL_MANPAGES=OFF -DCMAKE_DISABLE_FIND_PACKAGE_ALSA=ON \
+	    -DCMAKE_DISABLE_FIND_PACKAGE_Sndio=ON \
+	    -DCMAKE_DISABLE_FIND_PACKAGE_Speex=ON \
+	    -DCMAKE_DISABLE_FIND_PACKAGE_SQLite3=ON \
+	    -DCMAKE_INSTALL_PKGCONFIGDIR="$NATIVE/pkgconfig"
+}
+
+build_gettext() {
+	# libintl for libpulse (libSystem has no dgettext), from gettext-runtime
+	# as FreeBSD's port builds it; no libasprintf (C++, unused; my choice).
+	fetch_src gettext https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.xz \
+	    71132a3fb71e68245b8f2ac4e9e97137d3e5c02f415636eb508ae607bc01add7
+	autotools_build gettext/gettext-runtime --disable-csharp --disable-java \
+	    --disable-libasprintf
+}
+
+build_pulse() {
+	# The client library only; the server is the host's PipeWire pulse server
+	# ($XDG_RUNTIME_DIR/pulse/native). Options otherwise as FreeBSD's port.
+	fetch_src pulse https://freedesktop.org/software/pulseaudio/releases/pulseaudio-17.0.tar.xz \
+	    053794d6671a3e397d849e478a80b82a63cb9d8ca296bd35b73317bb5ceb87b5
+	meson_build pulse -Ddaemon=false -Dclient=true -Ddoxygen=false \
+	    -Dman=false -Dtests=false -Ddatabase=simple -Dasyncns=disabled \
+	    -Davahi=disabled -Dbluez5=disabled -Dbluez5-gstreamer=disabled \
+	    -Dconsolekit=disabled -Ddbus=disabled -Delogind=disabled \
+	    -Dfftw=disabled -Dglib=disabled -Dgsettings=disabled \
+	    -Dgstreamer=disabled -Dgtk=disabled -Djack=disabled -Dlirc=disabled \
+	    -Dopenssl=disabled -Dorc=disabled -Doss-output=disabled \
+	    -Dsamplerate=disabled -Dsoxr=disabled -Dspeex=disabled \
+	    -Dsystemd=disabled -Dtcpwrap=disabled -Dudev=disabled \
+	    -Dvalgrind=disabled -Dx11=disabled -Dalsa=disabled \
+	    -Dwebrtc-aec=disabled -Dbashcompletiondir=no -Dzshcompletiondir=no \
+	    -Dlocalstatedir=/var -Dsysconfdir=/usr/local/etc
+	# libpulsecommon goes to <libdir>/pulseaudio; here it sits beside
+	# libpulse with the other libraries (my choice: install names are
+	# absolute, every real library is in /usr/lib/native).
+	mv -f "$STAGE$NATIVE"/pulseaudio/libpulsecommon-*.dylib "$STAGE$NATIVE/"
+	rm -rf "${STAGE:?}$NATIVE/pulseaudio" "${STAGE:?}/usr/local"
+}
+
+build_khronos() {
+	# The Khronos EGL, KHR and GL headers only, from the Mesa release
+	# FreeBSD's mesa-dri port builds: src/frameworks/OpenGL compiles against
+	# them. The libraries are Darling's placeholders (cmake/wrap_elf.cmake,
+	# DARLING_NATIVE_PLACEHOLDERS) until Mesa runs on agxdrm; egl.pc and gl.pc
+	# here carry the headers only (my choice).
+	f=$DIST/mesa-26.2.2.tar.xz
+	if [ ! -f "$f" ]; then
+		echo "==> fetching mesa-26.2.2.tar.xz"
+		fetch -q -o "$f.part" https://mesa.freedesktop.org/archive/mesa-26.2.2.tar.xz
+		mv "$f.part" "$f"
+	fi
+	sum=$(sha256 -q "$f")
+	if [ "$sum" != eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216 ]; then
+		echo "FAIL: $f: sha256 $sum"
+		exit 1
+	fi
+	rm -rf "${SRC:?}/khronos"
+	mkdir -p "$SRC/khronos"
+	tar -xf "$f" -C "$SRC/khronos" --strip-components 2 \
+	    mesa-26.2.2/include/EGL mesa-26.2.2/include/KHR mesa-26.2.2/include/GL
+	rm -rf "$SRC/khronos/GL/internal"
+	cp -R "$SRC/khronos/EGL" "$SRC/khronos/KHR" "$SRC/khronos/GL" \
+	    "$STAGE$NATIVE/include/"
+	for pc in egl:EGL gl:GL; do
+		cat > "$STAGE$NATIVE/pkgconfig/${pc%%:*}.pc" <<EOF
+prefix=$NATIVE
+includedir=\${prefix}/include
+
+Name: ${pc%%:*}
+Description: Khronos ${pc#*:} headers (Mesa 26.2.2); the library is a placeholder
+Version: 26.2.2
+Libs:
+Cflags: -I\${includedir}
+EOF
+	done
+}
+
+build_ffmpeg() {
+	# The five libraries CoreAudio wraps (OPTIONAL there). No autodetection
+	# (my choice): on Darwin it would take AudioToolbox, VideoToolbox and
+	# CoreImage, which are Darling's own frameworks above this, and host
+	# codec libraries. configure still links CoreFoundation, CoreMedia,
+	# CoreVideo and CoreAudio whenever their headers compile as Objective-C;
+	# nothing built here uses them (VideoToolbox is off), so --objcc=false
+	# makes those probes fail (my choice). LGPL (no --enable-gpl; nothing GPL
+	# is built).
+	fetch_src ffmpeg https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz \
+	    8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+	rm -rf "${BLD:?}/ffmpeg"
+	mkdir -p "$BLD/ffmpeg"
+	(cd "$BLD/ffmpeg" && "$SRC/ffmpeg/configure" \
+	    --prefix="$NATIVE" --libdir="$NATIVE" --shlibdir="$NATIVE" \
+	    --incdir="$NATIVE/include" --pkgconfigdir="$NATIVE/pkgconfig" \
+	    --install-name-dir="$NATIVE" \
+	    --enable-cross-compile --target-os=darwin --arch=aarch64 \
+	    --cc="clang19 -target arm64-apple-macos11" \
+	    --cxx="clang++19 -target arm64-apple-macos11" --objcc=false \
+	    --ar=llvm-ar19 --nm=llvm-nm19 --ranlib=llvm-ranlib19 \
+	    --strip=llvm-strip19 --host-cc=cc \
+	    --extra-cflags="-isysroot $SDK" --extra-ldflags="$LDARGS" \
+	    --enable-shared --disable-static --enable-pic --disable-autodetect \
+	    --disable-programs --disable-doc --disable-avdevice \
+	    --disable-avfilter --disable-mbedtls)
+	gmake -C "$BLD/ffmpeg" -j10
+	gmake -C "$BLD/ffmpeg" install DESTDIR="$STAGE"
+}
+
 ALL="system dbus png jpeg tiff gif freetype pixman fontconfig cairo ffi
     epollshim wayland xkbcommon xorgproto xcbproto xau xtrans xcb x11 xext
-    xrender xfixes xrandr xi xcursor xkbfile"
+    xrender xfixes xrandr xi xcursor xkbfile sndfile gettext pulse ffmpeg
+    khronos"
 [ $# -eq 0 ] && set -- $ALL
 for p in "$@"; do
 	echo "==> $p"
