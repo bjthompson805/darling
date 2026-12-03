@@ -409,12 +409,23 @@ install(CODE "
 InstallSymlink(private/etc ${CMAKE_INSTALL_PREFIX}/libexec/darling/etc)
 InstallSymlink(private/var ${CMAKE_INSTALL_PREFIX}/libexec/darling/var)
 
+# The host's root as the guest sees it. On Linux, Darling mounts it at
+# /Volumes/SystemRoot. With a native kernel (FreeBSD's darwin.ko) nothing is
+# mounted there: the guest runs with this tree as an alternate root, and the
+# kernel looks up an absolute link target from the host's real root, so host
+# paths are named as they are.
+if (DARLING_NATIVE_KERNEL)
+	set(DARLING_HOST_ROOT "")
+else ()
+	set(DARLING_HOST_ROOT "/Volumes/SystemRoot")
+endif ()
+
 # Follow the host's resolver configuration, so that local DNS stubs and
 # network changes apply in the guest. A copy edited inside a prefix stays
 # in the prefix's own layer and takes precedence over this link.
-InstallSymlink(/Volumes/SystemRoot/etc/resolv.conf ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/resolv.conf)
-InstallSymlink(/Volumes/SystemRoot/etc/machine-id ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/machine-id)
-InstallSymlink(/Volumes/SystemRoot/etc/nsswitch.conf ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/nsswitch.conf)
+InstallSymlink(${DARLING_HOST_ROOT}/etc/resolv.conf ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/resolv.conf)
+InstallSymlink(${DARLING_HOST_ROOT}/etc/machine-id ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/machine-id)
+InstallSymlink(${DARLING_HOST_ROOT}/etc/nsswitch.conf ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/nsswitch.conf)
 
 # The data volume of a macOS system holds the user's files. Here it is the same
 # tree as the root, so paths under /System/Volumes/Data resolve as expected.
@@ -434,7 +445,7 @@ install(DIRECTORY DESTINATION libexec/darling/usr)
 install(DIRECTORY DESTINATION libexec/darling/usr/local)
 install(DIRECTORY DESTINATION libexec/darling/usr/local/share)
 
-InstallSymlink(/Volumes/SystemRoot/dev ${CMAKE_INSTALL_PREFIX}/libexec/darling/dev)
+InstallSymlink(${DARLING_HOST_ROOT}/dev ${CMAKE_INSTALL_PREFIX}/libexec/darling/dev)
 InstallSymlink(private/tmp ${CMAKE_INSTALL_PREFIX}/libexec/darling/tmp)
 
 # An Android host has no /tmp and an application's temporary directory differs per application (its
@@ -454,9 +465,9 @@ endif()
 InstallSymlink(/proc/self/mounts ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/mtab)
 #InstallSymlink(/Volumes/SystemRoot/etc/passwd ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/passwd)
 #InstallSymlink(/Volumes/SystemRoot/etc/group ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/group)
-InstallSymlink(/Volumes/SystemRoot/etc/localtime ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/localtime)
+InstallSymlink(${DARLING_HOST_ROOT}/etc/localtime ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/etc/localtime)
 
-InstallSymlink(/Volumes/SystemRoot/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/usr/share/zoneinfo)
+InstallSymlink(${DARLING_HOST_ROOT}/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/usr/share/zoneinfo)
 # macOS 10.13 and later keep the zone files in /var/db/timezone/zoneinfo, which
 # libc and applications that read zone files themselves open. Point it at the
 # zone directory above, so every reader finds the same data.
