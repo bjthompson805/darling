@@ -2,7 +2,11 @@
 # such as stdbool.h or xmmintrin.h
 function(GetCompilerInclude OutputVar)
 	# Use a header that exists on all architectures to find the compiler include path
-	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+	if (CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+		# FreeBSD's libc has its own stddef.h in /usr/include, which the probe would find first;
+		# arm_acle.h only comes with the compiler.
+		set(_probe_header "arm_acle.h")
+	elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		set(_probe_header "stddef.h")
 	else()
 		set(_probe_header "cpuid.h")

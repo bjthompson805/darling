@@ -271,6 +271,13 @@ option(DARLING_BUILD_MACHO
 # build-time tools, so the Mach-O part can be built on a host that won't run it on Linux (FreeBSD, whose
 # kernel speaks the Darwin ABI itself).
 option(DARLING_BUILD_LINUX "Build the parts of Darling that run on Linux" ON)
+# m5: ON builds the Mach-O userland for a kernel that implements Darwin's system call ABI itself
+# (FreeBSD/arm64 with darwin.ko): libsystem_kernel is Apple's libsyscall with its svc #0x80 stubs,
+# without Darling's emulation layer or libkqueue.
+option(DARLING_NATIVE_KERNEL "Target a kernel with Darwin's system call ABI instead of Linux + darlingserver" OFF)
+if (DARLING_NATIVE_KERNEL AND DARLING_BUILD_LINUX)
+	message(FATAL_ERROR "DARLING_NATIVE_KERNEL=ON needs DARLING_BUILD_LINUX=OFF: darlingserver and mldr have no use there")
+endif()
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)

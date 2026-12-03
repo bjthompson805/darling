@@ -4,7 +4,8 @@ set(libsimple_sources
 	src/lock.c
 )
 
-if (NOT DEFINED libsimple_linux_added)
+# The first inclusion is the Linux build, unless the Linux part isn't built (DARLING_BUILD_LINUX=OFF)
+if (DARLING_BUILD_LINUX AND NOT DEFINED libsimple_linux_added)
 	set(libsimple_linux_added TRUE PARENT_SCOPE)
 
 	add_library(libsimple_darlingserver STATIC "${libsimple_sources}")

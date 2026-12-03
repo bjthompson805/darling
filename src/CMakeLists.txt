@@ -74,7 +74,12 @@ include_directories("${CMAKE_CURRENT_SOURCE_DIR}/include")
 include(compiler_include)
 GetCompilerInclude(COMPILER_INC_PATH)
 message(STATUS "Compiler include path detected as ${COMPILER_INC_PATH}")
-include_directories(SYSTEM ${COMPILER_INC_PATH})
+if (CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+	# The host tools below are built against the host's headers, where libc++ must come before
+	# the compiler's own directory; only the Mach-O part (-nostdinc) gets it, further down.
+else()
+	include_directories(SYSTEM ${COMPILER_INC_PATH})
+endif()
 
 find_package(BISON)
 find_package(FLEX)
@@ -291,6 +296,9 @@ add_subdirectory(external/bootstrap_cmds)
 if (NOT DARLING_BUILD_MACHO)
 	return()
 endif()
+if (CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
+	include_directories(SYSTEM ${COMPILER_INC_PATH})
+endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(PipeWire)
@@ -386,7 +394,9 @@ darling_add_unit(core libtexturecodec)
 # add the Mach-O build of libsimple now
 darling_add_unit(core libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
 
-darling_add_unit(core external/libkqueue)
+if (NOT DARLING_NATIVE_KERNEL)
+	darling_add_unit(core external/libkqueue)
+endif()
 
 # needs to come before libplatform because it generates mig headers that libplatform needs
 darling_add_unit(core external/xnu/darling/src/libsystem_kernel)
