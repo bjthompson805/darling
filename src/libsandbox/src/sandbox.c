@@ -22,7 +22,19 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <errno.h>
+#ifdef DARLING_NATIVE_KERNEL
+/*
+ * A kernel with Darwin's ABI (FreeBSD with darwin.ko) has no darlingserver to
+ * hold this state: applying a profile is not recorded, as in
+ * src/sandbox/sandbox.c. Nothing is enforced either way.
+ */
+static int __darling_sandbox_mark_applied(void)
+{
+	return 0;
+}
+#else
 #include <darling/emulation/linux_premigration/ext/for-sandbox.h>
+#endif
 
 static int verbose = 0;
 
