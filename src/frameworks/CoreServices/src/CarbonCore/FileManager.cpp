@@ -48,7 +48,51 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/mount.h>
 #include <mutex>
 #include <errno.h>
+#ifdef DARLING_NATIVE_KERNEL
+#include <sys/fsgetpath.h>
+
+/*
+ * A kernel with Darwin's ABI (FreeBSD with darwin.ko) has no Linux file
+ * handles. An FSRef holds the file's volume and node instead, as Apple's
+ * does: st_dev and st_ino, turned back into a path by fsgetpath() (the
+ * volume is fsid.val[0], which is st_dev).
+ */
+typedef struct
+{
+	uint32_t device;
+	uint32_t inode_low;
+	uint32_t inode_high;
+} RefData;
+
+static_assert(sizeof(RefData) <= sizeof(FSRef), "RefData must fit an FSRef");
+
+static int sys_name_to_handle(const char* name, RefData* ref, int follow)
+{
+	struct stat st;
+
+	if ((follow ? stat(name, &st) : lstat(name, &st)) != 0)
+		return errno;
+	memset(ref, 0, sizeof(FSRef));
+	ref->device = (uint32_t) st.st_dev;
+	ref->inode_low = (uint32_t) st.st_ino;
+	ref->inode_high = (uint32_t) (st.st_ino >> 32);
+	return 0;
+}
+
+static int sys_handle_to_name(RefData* ref, char name[4096])
+{
+	fsid_t fsid;
+
+	fsid.val[0] = (int32_t) ref->device;
+	fsid.val[1] = 0;
+	if (fsgetpath(name, 4096, &fsid,
+	    ((uint64_t) ref->inode_high << 32) | ref->inode_low) < 0)
+		return errno;
+	return 0;
+}
+#else
 #include <darling/emulation/linux_premigration/ext/file_handle.h>
+#endif
 
 #include "FileManagerInternal.h"
 
