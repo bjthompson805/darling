@@ -23,6 +23,11 @@ two options that default to Darling's normal build.
 |---|---|---|
 | `DARLING_BUILD_LINUX` | `ON` | `OFF` skips what runs on Linux (darlingserver, mldr, the launcher, desktop integration, host tools for Linux) but keeps the build-time tools (ld64, ar, MIG). |
 | `DARLING_NATIVE_KERNEL` | `OFF` | `ON` (needs `DARLING_BUILD_LINUX=OFF`): libsystem_kernel is Apple's libsyscall with its own `svc #0x80` stubs, without Darling's emulation layer or libkqueue. Code keeps `DARLING` (Darling's build fixes); runtime hooks into the emulation layer test `DARLING_NATIVE_KERNEL` and take Apple's paths (TSD in `tpidrro_el0`, nanosleep, fork hooks, posix_spawn). dyld gets native answers for its emulation hooks (`src/external/dyld/darling/src/native_kernel.c`). |
+| `DARLING_NATIVE_MACHO_LIBS` | empty | Native kernel: the stage of `src/native/macho/build-native-libs.sh <dir>` (`<dir>/stage`). There is no ELF loader in a Darwin process, so the host libraries `wrap_elf()` would wrap (dbus, and for the GUI X11, Wayland, cairo, freetype, ...) are built from source as Mach-O and re-exported at `/usr/lib/native`. Run the script before configuring. |
+
+Left out with `DARLING_NATIVE_KERNEL`: darling-dmg and DiskImageMounter (host FUSE),
+fseventsd (Linux fanotify; nothing starts it). FSEvents runs on kqueue
+(`src/frameworks/CoreServices/src/FSEvents/native_inotify.c`).
 
 FreeBSD host fixes (any FreeBSD host, either option): the compiler include
 probe (FreeBSD's libc has its own `stddef.h`), libc++ header order for host
