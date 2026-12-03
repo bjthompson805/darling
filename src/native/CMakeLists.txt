@@ -19,6 +19,19 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	# Native kernel: the libraries the wrapped ones depend on (pixman, libffi, epoll-shim,
+	# xcb, Xau, Xrender, Xfixes, ...) are installed with them: every real file of the
+	# Mach-O build, each named by its install name (cmake/wrap_elf.cmake). The unversioned
+	# links stay out; those names are the wrappers'.
+	if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS)
+		file(GLOB _native_dylibs "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/*.dylib")
+		foreach (_dylib IN LISTS _native_dylibs)
+			if (NOT IS_SYMLINK "${_dylib}")
+				install(FILES "${_dylib}" DESTINATION libexec/darling/usr/lib/native)
+			endif ()
+		endforeach ()
+	endif ()
+
 	wrap_elf(FreeType libfreetype.so)
 	wrap_elf(jpeg libjpeg.so)
 	wrap_elf(png libpng.so)

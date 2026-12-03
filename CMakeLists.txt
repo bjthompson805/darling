@@ -278,6 +278,20 @@ option(DARLING_NATIVE_KERNEL "Target a kernel with Darwin's system call ABI inst
 if (DARLING_NATIVE_KERNEL AND DARLING_BUILD_LINUX)
 	message(FATAL_ERROR "DARLING_NATIVE_KERNEL=ON needs DARLING_BUILD_LINUX=OFF: darlingserver and mldr have no use there")
 endif()
+# m5: with a native kernel, the host libraries the frameworks use (X11, Wayland, FreeType,
+# fontconfig, cairo, dbus, ...) are Mach-O builds in DARLING_NATIVE_MACHO_LIBS
+# (src/native/macho/build-native-libs.sh, cmake/wrap_elf.cmake), and their headers are the
+# ones to compile against, not the host's packages in /usr/local. find_package() looks in
+# the stage first (and takes .dylib files, which a FreeBSD host's CMake doesn't look for);
+# pkg-config looks first at the stage's .pc files, written with paths into the stage
+# (<stage>/pkgconfig). Host-only packages (wayland-scanner, wayland-protocols, openssl)
+# are still found on the host.
+if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS)
+	list(PREPEND CMAKE_INCLUDE_PATH "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/include")
+	list(PREPEND CMAKE_LIBRARY_PATH "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native")
+	list(APPEND CMAKE_FIND_LIBRARY_SUFFIXES ".dylib")
+	set(ENV{PKG_CONFIG_PATH} "${DARLING_NATIVE_MACHO_LIBS}/pkgconfig")
+endif()
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)

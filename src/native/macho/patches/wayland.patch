@@ -1,0 +1,135 @@
+diff -ruN a/meson.build b/meson.build
+--- a/meson.build	2026-07-16 08:24:51.000000000 -0700
++++ b/meson.build	2026-12-03 13:09:34.766443000 -0800
+@@ -20,7 +20,7 @@
+ config_h.set_quoted('PACKAGE_VERSION', meson.project_version())
+ 
+ cc_args = []
+-if host_machine.system() not in ['freebsd', 'openbsd']
++if host_machine.system() not in ['freebsd', 'openbsd', 'darwin']
+ 	cc_args += ['-D_POSIX_C_SOURCE=200809L']
+ endif
+ add_project_arguments(cc_args, language: 'c')
+@@ -74,9 +74,9 @@
+ config_h.set10('HAVE_BROKEN_MSG_CMSG_CLOEXEC', have_broken_msg_cmsg_cloexec)
+ 
+ if get_option('libraries')
+-	if host_machine.system() in ['freebsd', 'openbsd']
++	if host_machine.system() in ['freebsd', 'openbsd', 'darwin']
+ 		# When building for FreeBSD, epoll(7) is provided by a userspace
+-		# wrapper around kqueue(2).
++		# wrapper around kqueue(2). Darwin: the same, epoll-shim supports it.
+ 		epoll_dep = dependency('epoll-shim')
+ 	else
+ 		# Otherwise, assume that epoll(7) is supported natively.
+diff -ruN a/src/event-loop.c b/src/event-loop.c
+--- a/src/event-loop.c	2026-07-16 08:24:51.000000000 -0700
++++ b/src/event-loop.c	2026-12-03 13:09:51.576183000 -0800
+@@ -45,6 +45,17 @@
+ #include "wayland-server-private.h"
+ #include "wayland-os.h"
+ 
++#ifdef __APPLE__
++/*
++ * Darwin has no struct itimerspec; epoll-shim's timerfd takes this layout
++ * (its compat_itimerspec.h, used for Apple).
++ */
++struct itimerspec {
++	struct timespec it_interval;
++	struct timespec it_value;
++};
++#endif
++
+ /** \cond INTERNAL */
+ 
+ #define TIMER_REMOVED -2
+diff -ruN a/src/wayland-client.c b/src/wayland-client.c
+--- a/src/wayland-client.c	2026-07-16 08:24:51.000000000 -0700
++++ b/src/wayland-client.c	2026-12-03 13:09:56.433978000 -0800
+@@ -38,6 +38,7 @@
+ #include <sys/un.h>
+ #include <ctype.h>
+ #include <fcntl.h>
++#include <limits.h>
+ #include <poll.h>
+ #include <pthread.h>
+ 
+@@ -2056,7 +2057,22 @@
+ 			timespec_sub_saturate(&result, &deadline, &now);
+ 			remaining_timeout = &result;
+ 		}
++#ifdef __APPLE__
++		/*
++		 * Darwin has no ppoll(). The signal mask is NULL, so poll() does
++		 * the same with the timeout in milliseconds, rounded up so that
++		 * it never returns early, capped at INT_MAX.
++		 */
++		if (remaining_timeout) {
++			long long ms = (long long)remaining_timeout->tv_sec * 1000 +
++			    (remaining_timeout->tv_nsec + 999999) / 1000000;
++			ret = poll(pfd, 1, ms > INT_MAX ? INT_MAX : (int)ms);
++		} else {
++			ret = poll(pfd, 1, -1);
++		}
++#else
+ 		ret = ppoll(pfd, 1, remaining_timeout, NULL);
++#endif
+ 	} while (ret == -1 && errno == EINTR);
+ 
+ 	return ret;
+diff -ruN a/src/wayland-os.c b/src/wayland-os.c
+--- a/src/wayland-os.c	2026-07-16 08:24:51.000000000 -0700
++++ b/src/wayland-os.c	2026-12-03 13:09:01.694981000 -0800
+@@ -75,17 +75,19 @@
+ {
+ 	int fd;
+ 
++#ifdef SOCK_CLOEXEC	/* Darwin has none: the fcntl() fallback only */
+ 	fd = wl_socket(domain, type | SOCK_CLOEXEC, protocol);
+ 	if (fd >= 0)
+ 		return fd;
+ 	if (errno != EINVAL)
+ 		return -1;
++#endif
+ 
+ 	fd = wl_socket(domain, type, protocol);
+ 	return set_cloexec_or_close(fd);
+ }
+ 
+-#if defined(__FreeBSD__)
++#if defined(__FreeBSD__) || defined(__APPLE__)
+ int
+ wl_os_socket_peercred(int sockfd, uid_t *uid, gid_t *gid, pid_t *pid)
+ {
+@@ -97,8 +99,21 @@
+ 	    ucred.cr_version != XUCRED_VERSION)
+ 		return -1;
+ 	*uid = ucred.cr_uid;
++#if defined(__APPLE__)
++	/*
++	 * Darwin's xucred has no cr_gid macro; the first group is the effective
++	 * one (FreeBSD's cr_gid is the same cr_groups[0]). The pid is a socket
++	 * option of its own.
++	 */
++	*gid = ucred.cr_groups[0];
++#else
+ 	*gid = ucred.cr_gid;
+-#if HAVE_XUCRED_CR_PID
++#endif
++#if defined(__APPLE__)
++	len = sizeof(*pid);
++	if (getsockopt(sockfd, SOL_LOCAL, LOCAL_PEERPID, pid, &len) < 0)
++		*pid = 0;
++#elif HAVE_XUCRED_CR_PID
+ 	/* Since https://cgit.freebsd.org/src/commit/?id=c5afec6e895a */
+ 	*pid = ucred.cr_pid;
+ #else
+@@ -186,6 +201,8 @@
+ 	 * fix (https://cgit.freebsd.org/src/commit/?id=6ceacebdf52211).
+ 	 */
+ #pragma message("Using fallback directly since MSG_CMSG_CLOEXEC is broken.")
++#elif !defined(MSG_CMSG_CLOEXEC)
++	/* Darwin has no MSG_CMSG_CLOEXEC: the fallback only. */
+ #else
+ 	ssize_t len;
+ 
