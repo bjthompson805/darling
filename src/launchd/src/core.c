@@ -1366,17 +1366,21 @@ jobmgr_remove(jobmgr_t jm)
 			raise(SIGTERM);
 		}
 	} else if (pid1_magic) {
-		eliminate_double_reboot();
-		launchd_log_vm_stats();
-		jobmgr_log_stray_children(jm, true);
 #ifdef DARLING
-		/* Not process 1 on a host kernel: the host is not ours to reboot. */
+		/*
+		 * Not process 1 on a host kernel: the host is not ours to reboot,
+		 * and the other processes on it are not ours to stop (the stray
+		 * sweep below would SIGTERM every process the user owns).
+		 */
 		if (launchd_host_bootstrap) {
 			jobmgr_log(root_jobmgr, LOG_NOTICE, "Shutdown finished; exiting.");
 			launchd_closelog();
 			exit(EXIT_SUCCESS);
 		}
 #endif
+		eliminate_double_reboot();
+		launchd_log_vm_stats();
+		jobmgr_log_stray_children(jm, true);
 		jobmgr_log(root_jobmgr, LOG_NOTICE | LOG_CONSOLE, "About to call: reboot(%s).", reboot_flags_to_C_names(jm->reboot_flags));
 		launchd_closelog();
 		(void)jobmgr_assumes_zero_p(jm, reboot(jm->reboot_flags));
@@ -6809,6 +6813,11 @@ jobmgr_kill_stray_children(jobmgr_t jm, pid_t *p, size_t np)
 	 * See rdar://problem/6562592
 	 */
 	size_t i = 0;
+#ifdef DARLING
+	if (launchd_host_bootstrap) {
+		return;
+	}
+#endif
 	for (i = 0; i < np; i++) {
 		if (p[i] != 0) {
 			jobmgr_log(jm, LOG_DEBUG | LOG_CONSOLE, "Sending SIGTERM to PID %u and continuing...", p[i]);
@@ -6827,6 +6836,12 @@ jobmgr_log_stray_children(jobmgr_t jm, bool kill_strays)
 	if (likely(jm->parentmgr || !pid1_magic)) {
 		return;
 	}
+#ifdef DARLING
+	/* On a host kernel every process on the machine would look stray. */
+	if (launchd_host_bootstrap) {
+		return;
+	}
+#endif
 
 	if (!jobmgr_assumes(jm, (pids = malloc(len)) != NULL)) {
 		return;
