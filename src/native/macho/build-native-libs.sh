@@ -590,6 +590,21 @@ EOF
 	done
 }
 
+build_libdrm() {
+	# Core libdrm for the Metal driver on agxdrm (mesa-aurora m5-metal,
+	# src/asahi), which a Darwin process reaches through darwin.ko's DRM
+	# pass-through. No driver-specific libraries, tests or man pages (my
+	# choice: asahi needs only the core).
+	fetch_src libdrm https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz \
+	    ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
+	meson_build libdrm -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled \
+	    -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled \
+	    -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled \
+	    -Dvc4=disabled -Detnaviv=disabled -Dcairo-tests=disabled \
+	    -Dman-pages=disabled -Dvalgrind=disabled -Dtests=false \
+	    -Dudev=false -Dinstall-test-programs=false
+}
+
 build_ffmpeg() {
 	# The five libraries CoreAudio wraps (OPTIONAL there). No autodetection
 	# (my choice): on Darwin it would take AudioToolbox, VideoToolbox and
@@ -623,7 +638,7 @@ build_ffmpeg() {
 ALL="system dbus png jpeg tiff gif freetype pixman fontconfig cairo ffi
     epollshim wayland xkbcommon xorgproto xcbproto xau xtrans xcb x11 xext
     xrender xfixes xrandr xi xcursor xkbfile sndfile gettext pulse ffmpeg
-    khronos"
+    khronos libdrm"
 [ $# -eq 0 ] && set -- $ALL
 for p in "$@"; do
 	echo "==> $p"
