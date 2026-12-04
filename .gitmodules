@@ -156,7 +156,7 @@
 	url = https://github.com/darlinghq/darling-openssl_certificates.git
 [submodule "src/external/IOKitUser"]
 	path = src/external/IOKitUser
-	url = https://github.com/darlinghq/darling-iokituser.git
+	url = https://github.com/bjthompson805/darling-iokituser.git
 [submodule "src/external/IOStorageFamily"]
 	path = src/external/IOStorageFamily
 	url = https://github.com/darlinghq/darling-iostoragefamily.git
