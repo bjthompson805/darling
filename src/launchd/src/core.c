@@ -8115,7 +8115,11 @@ job_mig_create_server(job_t j, cmd_t server_cmd, uid_t server_uid, boolean_t on_
 
 	job_log(j, LOG_DEBUG, "Server create attempt: %s", server_cmd);
 
-	if (pid1_magic) {
+	/*
+	 * On a host kernel there is no per-user launchd: this one runs as the
+	 * user, like one, and takes the per-user path (see job_mig_look_up2).
+	 */
+	if (pid1_magic && !launchd_host_bootstrap) {
 		if (ldc->euid || ldc->uid) {
 			job_log(j, LOG_WARNING, "Server create attempt moved to per-user launchd: %s", server_cmd);
 			return VPROC_ERR_TRY_PER_USER;
@@ -9188,7 +9192,12 @@ job_mig_look_up2(job_t j, mach_port_t srp, name_t servicename, mach_port_t *serv
 
 	// 5641783 for the embedded hack
 #if !TARGET_OS_EMBEDDED
-	if (unlikely(pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0)) {
+	/*
+	 * On a host kernel (DARLING_HOST_BOOTSTRAP) there is no per-user
+	 * launchd: this one already runs as the user and answers every Darwin
+	 * program itself.
+	 */
+	if (unlikely(pid1_magic && !launchd_host_bootstrap && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0)) {
 		return VPROC_ERR_TRY_PER_USER;
 	}
 #endif
