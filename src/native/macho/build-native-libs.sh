@@ -561,11 +561,15 @@ build_pulse() {
 }
 
 build_khronos() {
-	# The Khronos EGL, KHR and GL headers only, from the Mesa release
+	# The Khronos EGL, KHR, GL and Vulkan headers only, from the Mesa release
 	# FreeBSD's mesa-dri port builds: src/frameworks/OpenGL compiles against
-	# them. The libraries are Darling's placeholders (cmake/wrap_elf.cmake,
-	# DARLING_NATIVE_PLACEHOLDERS) until Mesa runs on agxdrm; egl.pc and gl.pc
-	# here carry the headers only (my choice).
+	# them, QuartzCore's CAMetalLayer against the Vulkan ones in
+	# include/khronos-vulkan (IndiumKit's VkSurfaceKHR; no Vulkan library is
+	# used). Without Mesa's own Mach-O
+	# build the libraries are Darling's placeholders (cmake/wrap_elf.cmake,
+	# DARLING_NATIVE_PLACEHOLDERS); egl.pc and gl.pc here carry the headers
+	# only (my choice). m1n1-env's mesa-darwin-gl.sh, run after this script,
+	# installs Mesa's EGL and GL with their own .pc files over these.
 	f=$DIST/mesa-26.2.2.tar.xz
 	if [ ! -f "$f" ]; then
 		echo "==> fetching mesa-26.2.2.tar.xz"
@@ -580,10 +584,16 @@ build_khronos() {
 	rm -rf "${SRC:?}/khronos"
 	mkdir -p "$SRC/khronos"
 	tar -xf "$f" -C "$SRC/khronos" --strip-components 2 \
-	    mesa-26.2.2/include/EGL mesa-26.2.2/include/KHR mesa-26.2.2/include/GL
+	    mesa-26.2.2/include/EGL mesa-26.2.2/include/KHR mesa-26.2.2/include/GL \
+	    mesa-26.2.2/include/vulkan mesa-26.2.2/include/vk_video
 	rm -rf "$SRC/khronos/GL/internal"
 	cp -R "$SRC/khronos/EGL" "$SRC/khronos/KHR" "$SRC/khronos/GL" \
 	    "$STAGE$NATIVE/include/"
+	# in a directory of their own, so that a target can take them alone
+	rm -rf "${STAGE:?}$NATIVE/include/khronos-vulkan"
+	mkdir -p "$STAGE$NATIVE/include/khronos-vulkan"
+	cp -R "$SRC/khronos/vulkan" "$SRC/khronos/vk_video" \
+	    "$STAGE$NATIVE/include/khronos-vulkan/"
 	for pc in egl:EGL gl:GL; do
 		cat > "$STAGE$NATIVE/pkgconfig/${pc%%:*}.pc" <<EOF
 prefix=$NATIVE
