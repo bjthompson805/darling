@@ -449,7 +449,8 @@
 	url = https://github.com/darlinghq/darling-xar.git
 [submodule "src/external/metal"]
 	path = src/external/metal
-	url = https://github.com/darlinghq/darling-metal.git
+	url = https://github.com/bjthompson805/darling-metal.git
+	branch = m5-freebsd
 [submodule "src/external/xnu"]
 	path = src/external/xnu
 	url = https://github.com/bjthompson805/darling-xnu.git
