@@ -503,6 +503,14 @@ build_xkbfile() {
 	meson_build xkbfile
 }
 
+build_xshmfence() {
+	# For Mesa's X11 platform (DRI3 fences); the same version and checksum
+	# as FreeBSD's port (x11/libxshmfence distinfo).
+	fetch_src xshmfence $XORG/lib/libxshmfence-1.3.3.tar.xz \
+	    d4a4df096aba96fea02c029ee3a44e11a47eb7f7213c1a729be83e85ec3fde10
+	autotools_build xshmfence $XORG_ARGS
+}
+
 build_sndfile() {
 	# libpulse's dependency. FreeBSD's port: a git snapshot plus one upstream
 	# commit (patches/sndfile.patch, MP3 encoding). Without the external codecs
@@ -637,8 +645,8 @@ build_ffmpeg() {
 
 ALL="system dbus png jpeg tiff gif freetype pixman fontconfig cairo ffi
     epollshim wayland xkbcommon xorgproto xcbproto xau xtrans xcb x11 xext
-    xrender xfixes xrandr xi xcursor xkbfile sndfile gettext pulse ffmpeg
-    khronos libdrm"
+    xrender xfixes xrandr xi xcursor xkbfile xshmfence sndfile gettext pulse
+    ffmpeg khronos libdrm"
 [ $# -eq 0 ] && set -- $ALL
 for p in "$@"; do
 	echo "==> $p"

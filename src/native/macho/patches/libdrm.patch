@@ -1,8 +1,13 @@
 Build libdrm for Darwin (m5-freebsd: a Darwin process on FreeBSD's agxdrm,
-through darwin.ko's DRM pass-through). Only the OS check: the core builds
-as it is. Device enumeration (drmGetDevice*, the bus-info parsers) has no
-Darwin implementation and fails at run time; the asahi driver doesn't use
-it (it opens the render node itself).
+through darwin.ko's DRM pass-through). The OS check, and device enumeration
+(drmGetDevices2, drmGetDeviceFromDevId, the node and bus-info helpers, which
+Mesa's EGL loader uses to find the GPU): the DRM nodes are FreeBSD's devfs
+nodes, so xf86drm.c's FreeBSD paths apply, with two Darwin stand-ins: node
+names from /dev/drm (Darwin's devname_r looks only in /dev and /dev/pts),
+and drm-kmod's bus id from its hw.dri.<n>.busid sysctl, which darwin.ko
+passes through for reading (freebsd-src sys/compat/darwin/darwin_sysctl.c).
+Platform devices (the M5's "platform:<name>") as FreeBSD's graphics/libdrm
+port parses them (files/patch-m5).
 
 --- a/meson.build
 +++ b/meson.build
@@ -15,3 +20,212 @@ it (it opens the render node itself).
    error('unsupported OS: @0@'.format(host_machine.system()))
  endif
 
+--- a/xf86drm.c
++++ b/xf86drm.c
+@@ -80,6 +80,79 @@
+ #include "drm_fourcc.h"
+
+ #include "util_math.h"
++
++#ifdef __FreeBSD__
++#define drm_devname_r(rdev, buf, len) devname_r(rdev, S_IFCHR, buf, len)
++#endif
++
++#ifdef __APPLE__
++/*
++ * Darwin on FreeBSD (darwin.ko): the DRM nodes are FreeBSD's devfs nodes,
++ * /dev/drm/<id> with /dev/dri/{card,renderD}<id> links to them, so the
++ * FreeBSD code paths apply. Darwin's devname_r only looks in /dev and
++ * /dev/pts, so a node's name in FreeBSD's devname_r form ("drm/<id>") is
++ * found in /dev/drm here. drm-kmod's bus id ("platform:<name>" or
++ * "pci:...") is its hw.dri.<n>.busid sysctl, which darwin.ko passes through
++ * for reading, looked up as FreeBSD's graphics/libdrm port does
++ * (files/patch-m5 get_sysctl_busid). DRM_IOCTL_GET_UNIQUE is no stand-in:
++ * drm-kmod answers it with an empty string.
++ */
++#ifndef SPECNAMELEN
++#define SPECNAMELEN 255 /* FreeBSD's, sys/param.h */
++#endif
++
++static char *drm_devname_r(dev_t rdev, char *buf, size_t len)
++{
++    DIR *dir = opendir("/dev/drm");
++    struct dirent *ent;
++    struct stat sb;
++    char path[PATH_MAX];
++    char *found = NULL;
++
++    if (!dir)
++        return NULL;
++    while ((ent = readdir(dir))) {
++        if (ent->d_name[0] == '.')
++            continue;
++        snprintf(path, sizeof(path), "/dev/drm/%s", ent->d_name);
++        if (stat(path, &sb) == 0 && S_ISCHR(sb.st_mode) && sb.st_rdev == rdev) {
++            if (snprintf(buf, len, "drm/%s", ent->d_name) < (int)len)
++                found = buf;
++            break;
++        }
++    }
++    closedir(dir);
++    return found;
++}
++
++static int drmGetMinorType(int major, int minor);
++
++/* As FreeBSD's get_sysctl_busid (graphics/libdrm files/patch-m5), with
++ * its node numbering: render node 128 + n is device n. */
++static int drm_darwin_busid(int maj, int min, char *busid, size_t len)
++{
++    char name[SPECNAMELEN], sysctl_name[32];
++    int id;
++
++    if (!drm_devname_r(makedev(maj, min), name, sizeof(name)))
++        return -EINVAL;
++    if (sscanf(name, "drm/%d", &id) != 1)
++        return -EINVAL;
++    switch (drmGetMinorType(maj, min)) {
++    case DRM_NODE_PRIMARY:
++        break;
++    case DRM_NODE_RENDER:
++        id -= 128;
++        break;
++    default:
++        return -EINVAL;
++    }
++    snprintf(sysctl_name, sizeof(sysctl_name), "hw.dri.%d.busid", id);
++    if (sysctlbyname(sysctl_name, busid, &len, NULL, 0))
++        return -EINVAL;
++    return 0;
++}
++#endif
+
+ #ifdef __DragonFly__
+ #define DRM_MAJOR 145
+@@ -1030,11 +1094,11 @@
+
+ static int drmGetMinorType(int major, int minor)
+ {
+-#ifdef __FreeBSD__
++#if defined(__FreeBSD__) || defined(__APPLE__)
+     char name[SPECNAMELEN];
+     int id;
+
+-    if (!devname_r(makedev(major, minor), S_IFCHR, name, sizeof(name)))
++    if (!drm_devname_r(makedev(major, minor), name, sizeof(name)))
+         return -1;
+
+     if (sscanf(name, "drm/%d", &id) != 1) {
+@@ -3283,7 +3347,7 @@
+
+ drm_public char *drmGetDeviceNameFromFd(int fd)
+ {
+-#ifdef __FreeBSD__
++#if defined(__FreeBSD__) || defined(__APPLE__)
+     struct stat sbuf;
+     int maj, min;
+     int nodetype;
+@@ -3330,10 +3394,10 @@
+     snprintf(path, sizeof(path), "/sys/dev/char/%d:%d/device/drm",
+              maj, min);
+     return stat(path, &sbuf) == 0;
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) || defined(__APPLE__)
+     char name[SPECNAMELEN];
+
+-    if (!devname_r(makedev(maj, min), S_IFCHR, name, sizeof(name)))
++    if (!drm_devname_r(makedev(maj, min), name, sizeof(name)))
+       return 0;
+     /* Handle drm/ and dri/ as both are present in different FreeBSD version
+      * FreeBSD on amd64/i386/powerpc external kernel modules create node in
+@@ -3453,7 +3517,7 @@
+
+     closedir(sysdir);
+     return NULL;
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) || defined(__APPLE__)
+     struct stat sbuf;
+     char dname[SPECNAMELEN];
+     const char *mname;
+@@ -3469,7 +3533,7 @@
+     if (!drmNodeIsDRM(maj, min) || !S_ISCHR(sbuf.st_mode))
+         return NULL;
+
+-    if (!devname_r(sbuf.st_rdev, S_IFCHR, dname, sizeof(dname)))
++    if (!drm_devname_r(sbuf.st_rdev, dname, sizeof(dname)))
+         return NULL;
+
+     /* Handle both /dev/drm and /dev/dri
+@@ -3641,6 +3705,16 @@
+     return subsystem_type;
+ #elif defined(__OpenBSD__) || defined(__DragonFly__) || defined(__FreeBSD__)
+     return DRM_BUS_PCI;
++#elif defined(__APPLE__)
++    char busid[256];
++
++    if (drm_darwin_busid(maj, min, busid, sizeof(busid)))
++        return -EINVAL;
++    if (strncmp(busid, "platform:", 9) == 0)
++        return DRM_BUS_PLATFORM;
++    if (strncmp(busid, "pci:", 4) == 0)
++        return DRM_BUS_PCI;
++    return -EINVAL;
+ #else
+ #warning "Missing implementation of drmParseSubsystemType"
+     return -EINVAL;
+@@ -4317,7 +4391,19 @@
+     strncpy(fullname, tmp_name, DRM_PLATFORM_DEVICE_NAME_LEN);
+     fullname[DRM_PLATFORM_DEVICE_NAME_LEN - 1] = '\0';
+     free(name);
++
++    return 0;
++#elif defined(__APPLE__)
++    char busid[256];
++
++    /* drm-kmod's "platform:<name>" */
++    if (drm_darwin_busid(maj, min, busid, sizeof(busid)) != 0 ||
++        strncmp(busid, "platform:", 9) != 0)
++        return -ENOENT;
+
++    strncpy(fullname, busid + 9, DRM_PLATFORM_DEVICE_NAME_LEN);
++    fullname[DRM_PLATFORM_DEVICE_NAME_LEN - 1] = '\0';
++
+     return 0;
+ #else
+ #warning "Missing implementation of drmParseOFBusInfo"
+@@ -4379,6 +4465,26 @@
+
+     free(*compatible);
+     return err;
++#elif defined(__APPLE__)
++    char fullname[DRM_PLATFORM_DEVICE_NAME_LEN];
++    int err;
++
++    /* No OF compatible list: the device name, as Linux takes MODALIAS for
++     * a device without OF data */
++    err = drmParseOFBusInfo(maj, min, fullname);
++    if (err)
++        return err;
++
++    *compatible = calloc(2, sizeof(char *));
++    if (!*compatible)
++        return -ENOMEM;
++    (*compatible)[0] = strdup(fullname);
++    if (!(*compatible)[0]) {
++        free(*compatible);
++        return -ENOMEM;
++    }
++
++    return 0;
+ #else
+ #warning "Missing implementation of drmParseOFDeviceInfo"
+     return -EINVAL;
+@@ -4939,7 +5045,7 @@
+     free(value);
+
+     return strdup(path);
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) || defined(__APPLE__)
+     return drmGetDeviceNameFromFd(fd);
+ #else
+     struct stat      sbuf;
