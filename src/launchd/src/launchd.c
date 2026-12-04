@@ -77,6 +77,8 @@
 #if HAVE_LIBAUDITD
 #include <bsm/auditd_lib.h>
 #include <bsm/audit_session.h>
+#elif defined(DARLING)
+#include <bsm/audit_session.h>	/* the initial session, host kernel */
 #endif
 
 #include "bootstrap.h"
@@ -566,9 +568,18 @@ pid1_magic_init(void)
 #endif
 	(void)posix_assumes_zero(setlogin("root"));
 
-#if !TARGET_OS_EMBEDDED && !DARLING
+#if !TARGET_OS_EMBEDDED
+#ifdef DARLING
+	/*
+	 * Darling has no audit sessions; a host kernel with them (FreeBSD's
+	 * darwin.ko) does, and launchd is still root here, so it makes the
+	 * initial session as upstream does.
+	 */
+	if (!launchd_host_bootstrap)
+		return;
+#endif
 	auditinfo_addr_t auinfo = {
-		.ai_termid = { 
+		.ai_termid = {
 			.at_type = AU_IPv4
 		},
 		.ai_asid = AU_ASSIGN_ASID,
