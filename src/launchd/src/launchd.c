@@ -65,6 +65,14 @@
 #include <pthread.h>
 #include <util.h>
 #include <os/assumes.h>
+#ifdef DARLING
+#include <mach/host_special_ports.h>
+/*
+ * FreeBSD mach.ko's (NextBSD's) HOST_BOOTSTRAP_PORT slot, which Apple's
+ * headers do not have (Apple uses 13 for HOST_KTRACE_BACKGROUND_PORT).
+ */
+#define DARLING_HOST_BOOTSTRAP_PORT	(6 + HOST_MAX_SPECIAL_KERNEL_PORT)
+#endif
 
 #if HAVE_LIBAUDITD
 #include <bsm/auditd_lib.h>
@@ -115,6 +123,77 @@ uid_t launchd_uid;
 FILE *launchd_console = NULL;
 int32_t launchd_sync_frequency = 30;
 
+#ifdef DARLING
+/*
+ * DARLING_HOST_BOOTSTRAP=1 (with DARLING_NONROOT=1): the system launchd of
+ * Darwin programs that run straight on a host kernel with Mach in it
+ * (FreeBSD's mach.ko and darwin.ko), where launchd is not process 1 and
+ * those programs are not its descendants. mach.ko gives a task with no
+ * bootstrap port of its own the host-wide one (HOST_BOOTSTRAP_PORT), so
+ * launchd publishes its root job manager's port there; that takes the
+ * host_priv port, which mach.ko gives only to root. So launchd starts as
+ * root, publishes, and then becomes DARLING_LAUNCHD_USER for good: from
+ * then on it is the non-root launchd, and every job runs as that user
+ * (job_postfork_test_user; UserName keys are not honoured). Its shutdown
+ * exits instead of rebooting.
+ */
+bool launchd_host_bootstrap;
+
+static bool
+env_is_1(const char *name)
+{
+	const char *v = getenv(name);
+
+	return (v != NULL && strcmp(v, "1") == 0);
+}
+
+void
+launchd_host_bootstrap_publish(mach_port_t port)
+{
+	const char *user = getenv("DARLING_LAUNCHD_USER");
+	mach_port_t host = mach_host_self();
+	struct passwd *pw;
+	kern_return_t kr;
+
+	if (!launchd_host_bootstrap) {
+		return;
+	}
+
+	(void)os_assumes_zero(launchd_mport_make_send(port));
+	kr = host_set_special_port(host, DARLING_HOST_BOOTSTRAP_PORT, port);
+	if (kr != KERN_SUCCESS) {
+		launchd_syslog(LOG_ERR, "Could not publish the bootstrap port "
+		    "(HOST_BOOTSTRAP_PORT): 0x%x. Darwin programs will not find "
+		    "launchd's services.", kr);
+	} else {
+		launchd_syslog(LOG_NOTICE, "Published the bootstrap port as "
+		    "HOST_BOOTSTRAP_PORT.");
+	}
+
+	if (user == NULL || getuid() != 0) {
+		return;
+	}
+	if ((pw = getpwnam(user)) == NULL) {
+		launchd_syslog(LOG_ERR, "DARLING_LAUNCHD_USER %s: no such user; "
+		    "exiting rather than running jobs as root.", user);
+		_exit(EXIT_FAILURE);
+	}
+	if (setgid(pw->pw_gid) != 0 || initgroups(user, (int)pw->pw_gid) != 0 ||
+	    setuid(pw->pw_uid) != 0 || getuid() != pw->pw_uid ||
+	    geteuid() != pw->pw_uid) {
+		launchd_syslog(LOG_ERR, "Could not become %s: %d; exiting rather "
+		    "than running jobs as root.", user, errno);
+		_exit(EXIT_FAILURE);
+	}
+	setenv("USER", pw->pw_name, 1);
+	setenv("LOGNAME", pw->pw_name, 1);
+	setenv("HOME", pw->pw_dir, 1);
+	launchd_uid = pw->pw_uid;
+	launchd_syslog(LOG_NOTICE, "Running as %s (%u) from now on.", user,
+	    pw->pw_uid);
+}
+#endif
+
 int
 main(int argc, char *const *argv)
 {
@@ -163,6 +242,9 @@ main(int argc, char *const *argv)
 	// Set by darlingserver when the container has no PID namespace of its own (the non-root mode), in
 	// which launchd is an ordinary child process and cannot be process 1.
 	bool no_pid_namespace = getenv("DARLING_NONROOT") != NULL && strcmp(getenv("DARLING_NONROOT"), "1") == 0;
+#ifdef DARLING
+	launchd_host_bootstrap = no_pid_namespace && getpid() != 1 && env_is_1("DARLING_HOST_BOOTSTRAP");
+#endif
 
 	if (getpid() != 1 && getppid() != 1 && !no_pid_namespace) {
 		fprintf(stderr, "%s: This program is not meant to be run directly.\n", getprogname());
@@ -476,6 +558,12 @@ pid1_magic_init(void)
 
 	(void)posix_assumes_zero(setsid());
 	(void)posix_assumes_zero(chdir("/"));
+#if DARLING
+	/* the session's login is the user launchd is about to become */
+	if (launchd_host_bootstrap && getenv("DARLING_LAUNCHD_USER") != NULL) {
+		(void)posix_assumes_zero(setlogin(getenv("DARLING_LAUNCHD_USER")));
+	} else
+#endif
 	(void)posix_assumes_zero(setlogin("root"));
 
 #if !TARGET_OS_EMBEDDED && !DARLING

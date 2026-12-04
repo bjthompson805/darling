@@ -37,6 +37,12 @@ extern bool network_up;
 extern FILE *launchd_console;
 extern uid_t launchd_uid;
 
+#ifdef DARLING
+/* The system launchd on a host kernel's Mach (FreeBSD mach.ko): launchd.c */
+extern bool launchd_host_bootstrap;
+void launchd_host_bootstrap_publish(mach_port_t port);
+#endif
+
 void launchd_SessionCreate(void);
 void launchd_shutdown(void);
 

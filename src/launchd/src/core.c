@@ -1369,6 +1369,14 @@ jobmgr_remove(jobmgr_t jm)
 		eliminate_double_reboot();
 		launchd_log_vm_stats();
 		jobmgr_log_stray_children(jm, true);
+#ifdef DARLING
+		/* Not process 1 on a host kernel: the host is not ours to reboot. */
+		if (launchd_host_bootstrap) {
+			jobmgr_log(root_jobmgr, LOG_NOTICE, "Shutdown finished; exiting.");
+			launchd_closelog();
+			exit(EXIT_SUCCESS);
+		}
+#endif
 		jobmgr_log(root_jobmgr, LOG_NOTICE | LOG_CONSOLE, "About to call: reboot(%s).", reboot_flags_to_C_names(jm->reboot_flags));
 		launchd_closelog();
 		(void)jobmgr_assumes_zero_p(jm, reboot(jm->reboot_flags));
@@ -6985,6 +6993,12 @@ jobmgr_new(jobmgr_t jm, mach_port_t requestorport, mach_port_t transfer_port, bo
 	} else if (jobmgr_assumes_zero(jmr, launchd_mport_create_recv(&jmr->jm_port)) != KERN_SUCCESS) {
 		goto out_bad;
 	}
+#ifdef DARLING
+	/* The root job manager: publish it (and drop root) before any job starts. */
+	if (!jm && pid1_magic) {
+		launchd_host_bootstrap_publish(jmr->jm_port);
+	}
+#endif
 
 	if (!name) {
 		sprintf(jmr->name_init, "%u", MACH_PORT_INDEX(jmr->jm_port));
