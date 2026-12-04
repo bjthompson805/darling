@@ -227,6 +227,15 @@ out:
 
 		server_euid = au_tok.val[1];
 
+#if defined(DARLING) && defined(DARLING_NATIVE_KERNEL)
+		/*
+		 * On a host kernel the system launchd runs as the user who
+		 * started it (DARLING_HOST_BOOTSTRAP), not as root: a launchd
+		 * of the caller's own uid is trusted as the root one would be.
+		 */
+		if (server_euid == geteuid())
+			server_euid = 0;
+#endif
 		if (server_euid) {
 			mach_port_deallocate(mach_task_self(), *sp);
 			*sp = MACH_PORT_NULL;
